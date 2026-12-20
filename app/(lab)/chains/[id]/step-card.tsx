@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useState, useTransition } from "react";
-import type { Model, Step } from "@/lib/chain-lab";
+import { plainPrompt, type Model, type Step } from "@/lib/chain-lab";
 import { deleteStep, moveStep, updateStep, type FormState } from "../../actions";
 import { StepFields } from "./step-fields";
 import ui from "../../ui.module.css";
@@ -108,7 +108,7 @@ export function StepCard({ step, total, models }: Props) {
           </div>
         </form>
       ) : (
-        <p className={styles.prompt}>{step.prompt}</p>
+        <p className={styles.prompt}>{plainPrompt(step.prompt, { steps: true })}</p>
       )}
 
       {confirming && (

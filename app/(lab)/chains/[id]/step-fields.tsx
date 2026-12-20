@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Model, Step } from "@/lib/chain-lab";
+import { plainPrompt, type Model, type Step } from "@/lib/chain-lab";
 import ui from "../../ui.module.css";
 import styles from "./chain.module.css";
 
@@ -37,7 +37,7 @@ const IDEAS = [
 
 /** The fields of a step, shared by "add step" and "edit step". */
 export function StepFields({ defaults = {}, models, errors, position, suggest = false }: Props) {
-  const [prompt, setPrompt] = useState(defaults.prompt ?? "");
+  const [prompt, setPrompt] = useState(plainPrompt(defaults.prompt ?? ""));
   const [name, setName] = useState(defaults.name ?? "");
   const [sees, setSees] = useState(defaults.input ? defaults.input !== "previous" : position === 1);
 

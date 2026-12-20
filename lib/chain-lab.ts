@@ -86,6 +86,16 @@ export async function getLibraryImages(supabase: SupabaseClient) {
   return data ?? [];
 }
 
+/**
+ * Older prompts named the previous result with {{previous}} (or {{previous.x}}).
+ * Chaining is automatic now, so those read as plain words. With `steps`, {{step N}}
+ * placeholders are shown as words too (for display only: they still attach step N).
+ */
+export function plainPrompt(prompt: string, { steps = false } = {}) {
+  const text = prompt.replace(/\{\{\s*previous[^}]*\}\}/gi, "the previous step's result");
+  return steps ? text.replace(/\{\{\s*step\s*(\d+)\s*\}\}/gi, "step $1's result") : text;
+}
+
 /** True when any step needs the run's image. */
 export function needsImage(steps: Pick<Step, "input">[]) {
   return steps.some((s) => s.input !== "previous");
