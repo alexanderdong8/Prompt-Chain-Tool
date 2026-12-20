@@ -36,6 +36,7 @@ export function RunPanel({ chainId, userId, steps, needsImage, images: initialIm
   const [images, setImages] = useState(initialImages);
   const [imageId, setImageId] = useState<string | null>(initialImages[0]?.id ?? null);
   const [running, setRunning] = useState(false);
+  const [count, setCount] = useState(5);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<Progress[] | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
@@ -69,7 +70,7 @@ export function RunPanel({ chainId, userId, steps, needsImage, images: initialIm
     setError(null);
     setCaptions(null);
     setRunning(true);
-    const started = await startRun(chainId, needsImage ? imageId : null, "");
+    const started = await startRun(chainId, needsImage ? imageId : null, count);
     if (!started.ok) {
       setRunning(false);
       return setError(started.message);
@@ -149,14 +150,26 @@ export function RunPanel({ chainId, userId, steps, needsImage, images: initialIm
         </fieldset>
       )}
 
-      <button
-        type="button"
-        className="btn btn-primary"
-        onClick={run}
-        disabled={running || uploading || steps.length === 0 || (needsImage && !image)}
-      >
-        {running ? "Running…" : "▶ Run chain"}
-      </button>
+      <div className={styles.runRow}>
+        <label className={styles.count}>
+          <select value={count} onChange={(e) => setCount(Number(e.target.value))} disabled={running}>
+            {Array.from({ length: 10 }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {i + 1}
+              </option>
+            ))}
+          </select>
+          {count === 1 ? "caption" : "captions"}
+        </label>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={run}
+          disabled={running || uploading || steps.length === 0 || (needsImage && !image)}
+        >
+          {running ? "Running…" : "▶ Run chain"}
+        </button>
+      </div>
 
       {progress && (
         <ol className={styles.progress} aria-live="polite">

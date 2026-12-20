@@ -47,10 +47,10 @@ export function AddStep({ chainId, total, models }: { chainId: string; total: nu
         </label>
       )}
       <StepFields
+        suggest
         models={models}
         errors={state.errors ?? {}}
         position={position || total + 1}
-        key={(position || total + 1) === 1 ? "first" : "later"}
       />
       <div className={ui.actions}>
         <button type="submit" className="btn btn-primary" disabled={pending}>

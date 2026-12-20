@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { adminOrNull } from "@/lib/admin";
-import { MAX_STEPS, type StepInput, type StepOutput } from "@/lib/chain-lab";
+import { MAX_STEPS, type StepInput } from "@/lib/chain-lab";
 
 export type FormState = { ok?: boolean; message?: string; errors?: Record<string, string> };
 
@@ -19,28 +19,24 @@ function oneLine(value: string) {
   return value.replace(/\s+/g, " ");
 }
 
-/** The example chain new chains can start from (the same steps the database was seeded with). */
-const EXAMPLE_STEPS: { name: string; input: StepInput; output: StepOutput; prompt: string }[] = [
+/** The example chain new chains can start from. Chaining is automatic: each step gets the previous result. */
+const EXAMPLE_STEPS: { name: string; input: StepInput; prompt: string }[] = [
   {
-    name: "Describe the image",
-    input: "image",
-    output: "text",
+    name: "Describe the photo",
+    input: "both",
     prompt:
-      "Describe this image in plain, specific detail: the setting, the people or animals and what they're doing, facial expressions, any text, and anything odd or out of place. Don't guess who real people are. 4-6 sentences.",
+      "Describe what's in this photo: the setting, who or what is in it, what they're doing, their expressions, and anything odd or out of place. Don't guess who real people are.",
   },
   {
-    name: "Find the funny",
+    name: "Find what's funny",
     input: "previous",
-    output: "text",
     prompt:
-      "Here is a description of a photo:\n\n{{previous}}\n\nWhat's funny about this? List 3 different comedic angles (an exaggeration, a relatable confession, an absurd twist...), each in one or two sentences. Keep it PG-13 and punch up, never down.",
+      "List 3 different funny angles on this photo (an exaggeration, a relatable confession, an absurd twist), one or two sentences each. Keep it PG-13.",
   },
   {
     name: "Write captions",
     input: "both",
-    output: "captions",
-    prompt:
-      "Using the photo and these comedic angles:\n\n{{previous}}\n\nWrite five short, funny captions for the photo, for college students in New York. Each under 120 characters, each a different angle. No hashtags or numbering.",
+    prompt: "Write short, funny captions for the photo for college students in New York, each from a different angle.",
   },
 ];
 
@@ -73,7 +69,7 @@ export async function createChain(_prev: FormState, form: FormData): Promise<For
   if (text(form, "start") === "example") {
     const { error: stepsError } = await admin.supabase
       .from("chain_lab_steps")
-      .insert(EXAMPLE_STEPS.map((s, i) => ({ ...s, chain_id: chain.id, position: i + 1 })));
+      .insert(EXAMPLE_STEPS.map((s, i) => ({ ...s, output: "text", chain_id: chain.id, position: i + 1 })));
     if (stepsError) console.error("[createChain] example steps failed", stepsError.message);
   }
 
@@ -114,30 +110,27 @@ export async function deleteChain(id: string): Promise<FormState> {
 // ---------------------------------------------------------------------------
 // Steps
 
+/** A step name from its instructions, when none is given: the first few words. */
+function nameFrom(prompt: string) {
+  const words = oneLine(prompt).split(" ").slice(0, 6).join(" ").replace(/[.,:;!?]+$/, "");
+  return words.length > 60 ? `${words.slice(0, 57)}…` : words;
+}
+
 function readStep(form: FormData) {
-  const name = oneLine(text(form, "name"));
   const prompt = text(form, "prompt");
-  const input = text(form, "input") as StepInput;
-  const output = text(form, "output") as StepOutput;
-  const captionCount = Number(text(form, "caption_count") || 5);
+  const name = oneLine(text(form, "name")) || nameFrom(prompt);
+  // Chaining is automatic (each step gets the previous result); the only choice is whether it also sees the photo.
+  const input: StepInput = form.get("sees_image") ? "both" : "previous";
   const modelId = text(form, "model_id");
 
   const errors: Record<string, string> = {};
-  if (!name) errors.name = "Name the step.";
-  else if (name.length > 80) errors.name = "Keep the name under 80 characters.";
-  if (!prompt) errors.prompt = "Write the prompt for this step.";
-  else if (prompt.length > 4000) errors.prompt = "Keep the prompt under 4,000 characters.";
-  if (!["image", "previous", "both"].includes(input)) errors.input = "Pick what this step takes in.";
-  if (!["text", "captions"].includes(output)) errors.output = "Pick what this step puts out.";
-  if (!Number.isInteger(captionCount) || captionCount < 1 || captionCount > 10) {
-    errors.caption_count = "Between 1 and 10 captions.";
-  }
+  if (!prompt) errors.prompt = "Say what this step should do.";
+  else if (prompt.length > 4000) errors.prompt = "Keep it under 4,000 characters.";
+  if (name.length > 80) errors.name = "Keep the name under 80 characters.";
   if (modelId && !UUID.test(modelId)) errors.model_id = "Pick a model from the list.";
 
-  return {
-    values: { name, prompt, input, output, caption_count: captionCount, model_id: modelId || null },
-    errors,
-  };
+  // output and caption_count are decided when the chain runs: the last step writes the captions.
+  return { values: { name, prompt, input, output: "text" as const, model_id: modelId || null }, errors };
 }
 
 export async function addStep(chainId: string, _prev: FormState, form: FormData): Promise<FormState> {

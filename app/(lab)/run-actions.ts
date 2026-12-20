@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { adminOrNull } from "@/lib/admin";
 import { fetchImage, type ModelImage } from "@/lib/ai/fetch-image";
-import { DEFAULT_MODELS, renderPrompt, runModelStep, StepError } from "@/lib/ai/run-step";
+import { buildPrompt, DEFAULT_MODELS, runModelStep, StepError } from "@/lib/ai/run-step";
 import { needsImage, RUN_STEP_COLUMNS, STEP_COLUMNS, type RunStep, type Step } from "@/lib/chain-lab";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,16 +39,18 @@ export async function registerUpload(path: string): Promise<{ ok: true; id: stri
 
 /**
  * Creates a run with a snapshot of the chain's steps (so later edits don't
- * rewrite it). The browser then runs the steps one call at a time, which keeps
- * each request short and shows progress as it goes.
+ * rewrite it): every step writes text except the last, which writes
+ * `captionCount` captions. The browser then runs the steps one call at a time,
+ * which keeps each request short and shows progress as it goes.
  */
-export async function startRun(chainId: string, imageId: string | null, startingText: string): Promise<StartResult> {
+export async function startRun(chainId: string, imageId: string | null, captionCount: number): Promise<StartResult> {
   const admin = await adminOrNull();
   if (!admin) return { ok: false, message: "Superadmins only. Sign in again." };
   if (!UUID.test(chainId)) return { ok: false, message: "Unknown chain." };
   if (imageId && !UUID.test(imageId)) return { ok: false, message: "Unknown image." };
-  const input = startingText.trim();
-  if (input.length > 2000) return { ok: false, message: "Keep the starting text under 2,000 characters." };
+  if (!Number.isInteger(captionCount) || captionCount < 1 || captionCount > 10) {
+    return { ok: false, message: "Pick between 1 and 10 captions." };
+  }
 
   const [{ data: chain }, { data: steps }] = await Promise.all([
     admin.supabase.from("chain_lab_chains").select("id, name").eq("id", chainId).maybeSingle(),
@@ -67,19 +69,19 @@ export async function startRun(chainId: string, imageId: string | null, starting
 
   const { data: run, error } = await admin.supabase
     .from("chain_lab_runs")
-    .insert({ chain_id: chain.id, chain_name: chain.name, image_id: imageId, image_url: imageUrl, input_text: input || null })
+    .insert({ chain_id: chain.id, chain_name: chain.name, image_id: imageId, image_url: imageUrl })
     .select("id")
     .single();
   if (error || !run) return { ok: false, message: `Couldn't start the run: ${error?.message}` };
 
   const { error: stepsError } = await admin.supabase.from("chain_lab_run_steps").insert(
-    steps.map((s) => ({
+    steps.map((s, i) => ({
       run_id: run.id,
       position: s.position,
       name: s.name,
       input: s.input,
-      output: s.output,
-      caption_count: s.caption_count,
+      output: i === steps.length - 1 ? "captions" : "text",
+      caption_count: captionCount,
       prompt_template: s.prompt,
       model_id: s.model_id,
     })),
@@ -122,7 +124,7 @@ export async function runStep(runId: string, position: number): Promise<StepRunR
   const db = admin.supabase;
 
   const [{ data: run }, { data: runSteps }] = await Promise.all([
-    db.from("chain_lab_runs").select("id, chain_id, status, image_url, input_text").eq("id", runId).maybeSingle(),
+    db.from("chain_lab_runs").select("id, chain_id, status, image_url").eq("id", runId).maybeSingle(),
     db.from("chain_lab_run_steps").select(`${RUN_STEP_COLUMNS}, model_id`).eq("run_id", runId).order("position").returns<(RunStep & { model_id: string | null })[]>(),
   ]);
   if (!run || !runSteps?.length) return { ok: false, message: "That run no longer exists." };
@@ -135,11 +137,14 @@ export async function runStep(runId: string, position: number): Promise<StepRunR
   }
 
   const outputs = new Map(runSteps.filter((s) => s.result).map((s) => [s.position, s.result as string]));
-  const prompt = renderPrompt(step.prompt_template, {
-    input: step.input,
+  const before = runSteps.find((s) => s.position === position - 1);
+  const prompt = buildPrompt(step.prompt_template, {
     position,
+    seesImage: step.input !== "previous",
+    previous: before?.result ? { name: before.name, text: before.result } : null,
     outputs,
-    startingText: run.input_text,
+    output: step.output,
+    captionCount: step.caption_count,
   });
   await db
     .from("chain_lab_run_steps")

@@ -26,6 +26,7 @@ export default async function ChainPage(props: PageProps<"/chains/[id]">) {
   return (
     <div className={styles.editor}>
       <section aria-label="Steps">
+        <p className={styles.howTo}>Steps run top to bottom. Each one gets the result of the step above, and the last step writes the captions.</p>
         {list.length === 0 ? (
           <div className={ui.empty}>
             <strong>No steps yet.</strong>
@@ -37,11 +38,7 @@ export default async function ChainPage(props: PageProps<"/chains/[id]">) {
               return (
                 <li key={step.id}>
                   <StepCard step={step} total={list.length} models={models} />
-                  {next && (
-                    <p className={styles.wire} data-unused={next.input === "image" || undefined}>
-                      {next.input === "image" ? "not used by the next step" : null}
-                    </p>
-                  )}
+                  {next && <p className={styles.wire} aria-hidden="true" />}
                 </li>
               );
             })}

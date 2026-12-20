@@ -238,21 +238,15 @@ begin
     )
     returning id into v_chain;
 
+    -- Chaining is automatic (each step gets the previous result; the last writes the captions),
+    -- so prompts are plain instructions.
     insert into public.chain_lab_steps (chain_id, position, name, input, output, caption_count, prompt) values
-      (v_chain, 1, 'Describe the image', 'image', 'text', 5,
-       'Describe this image in plain, specific detail: the setting, the people or animals and what they''re doing, facial expressions, any text, and anything odd or out of place. Don''t guess who real people are. 4-6 sentences.'),
-      (v_chain, 2, 'Find the funny', 'previous', 'text', 5,
-       'Here is a description of a photo:
-
-{{previous}}
-
-What''s funny about this? List 3 different comedic angles (an exaggeration, a relatable confession, an absurd twist...), each in one or two sentences. Keep it PG-13 and punch up, never down.'),
-      (v_chain, 3, 'Write captions', 'both', 'captions', 5,
-       'Using the photo and these comedic angles:
-
-{{previous}}
-
-Write five short, funny captions for the photo, for college students in New York. Each under 120 characters, each a different angle. No hashtags or numbering.');
+      (v_chain, 1, 'Describe the photo', 'both', 'text', 5,
+       'Describe what''s in this photo: the setting, who or what is in it, what they''re doing, their expressions, and anything odd or out of place. Don''t guess who real people are.'),
+      (v_chain, 2, 'Find what''s funny', 'previous', 'text', 5,
+       'List 3 different funny angles on this photo (an exaggeration, a relatable confession, an absurd twist), one or two sentences each. Keep it PG-13.'),
+      (v_chain, 3, 'Write captions', 'both', 'text', 5,
+       'Write short, funny captions for the photo for college students in New York, each from a different angle.');
   end if;
 end;
 $$;

@@ -1,5 +1,5 @@
 import { ApiError, GoogleGenAI } from "@google/genai";
-import type { StepInput, StepOutput } from "@/lib/chain-lab";
+import type { StepOutput } from "@/lib/chain-lab";
 import type { ModelImage } from "./fetch-image";
 
 /** Used when no models are active in the database. */
@@ -16,31 +16,56 @@ export class StepError extends Error {
 }
 
 /**
- * Fills a step's prompt:
- *   {{previous}}  the previous step's output (step 1: the run's starting text)
- *   {{step N}}    the output of step N
- *   {{input}}     the run's starting text
- * A step that takes the previous output but doesn't say where gets it appended.
+ * Builds what a step sends to the model from its plain-English instructions.
+ * Chaining is automatic: every step after the first gets the previous step's
+ * result, and the last step writes the captions. Older prompts that still use
+ * {{previous}} (or a variant like {{previous.text}}) or {{step N}} keep working.
  */
-export function renderPrompt(
-  template: string,
-  { input, position, outputs, startingText }: { input: StepInput; position: number; outputs: Map<number, string>; startingText: string | null },
+export function buildPrompt(
+  instructions: string,
+  {
+    position,
+    seesImage,
+    previous,
+    outputs,
+    output,
+    captionCount,
+  }: {
+    position: number;
+    seesImage: boolean;
+    previous: { name: string; text: string } | null;
+    outputs: Map<number, string>;
+    output: StepOutput;
+    captionCount: number;
+  },
 ) {
-  const previous = position === 1 ? (startingText ?? "") : (outputs.get(position - 1) ?? "");
-  let usedPrevious = false;
-  let text = template
-    .replace(/\{\{\s*previous\s*\}\}/gi, () => {
-      usedPrevious = true;
-      return previous || "(nothing)";
+  // Older prompts may name earlier results with {{previous}}, {{previous.text}}, or
+  // {{step N}}: those become plain references, and the results are attached below.
+  const referenced = new Set<number>();
+  const task = instructions
+    .replace(/\{\{\s*previous[^}]*\}\}/gi, "the previous step's result")
+    .replace(/\{\{\s*step\s*(\d+)\s*\}\}/gi, (_, n: string) => {
+      referenced.add(Number(n));
+      return `step ${n}'s result`;
     })
-    .replace(/\{\{\s*step\s*(\d+)\s*\}\}/gi, (_, n: string) => outputs.get(Number(n)) ?? `(step ${n} has no output)`)
-    .replace(/\{\{\s*input\s*\}\}/gi, () => startingText || "(no starting text)");
+    .replace(/\{\{[^}]*\}\}/g, "")
+    .trim();
 
-  if (input !== "image" && !usedPrevious && previous) {
-    const from = position === 1 ? "Starting text" : `Output of step ${position - 1}`;
-    text = `${text.trim()}\n\n${from}:\n${previous}`;
+  const parts: string[] = [];
+  for (const n of [...referenced].sort((a, b) => a - b)) {
+    if (n < position - 1 && outputs.has(n)) parts.push(`Step ${n}'s result:\n<<<\n${outputs.get(n)}\n>>>`);
   }
-  return text.trim();
+  if (previous) {
+    parts.push(`The previous step ("${previous.name}") produced this:\n<<<\n${previous.text}\n>>>`);
+  }
+  if (seesImage) parts.push("The photo is attached.");
+  parts.push(`Your task: ${task}`);
+  parts.push(
+    output === "captions"
+      ? `Write exactly ${captionCount} caption${captionCount === 1 ? "" : "s"} for the photo. Each is one short line (under 120 characters) that works on its own: no numbering, hashtags, or surrounding quotation marks.`
+      : "Reply in plain text. Don't use Markdown (no **, #, or bullet symbols).",
+  );
+  return parts.join("\n\n");
 }
 
 function captionSchema(count: number) {
@@ -113,12 +138,7 @@ export async function runModelStep({
   const ai = new GoogleGenAI({ apiKey });
   const parts = [
     ...(image ? [{ inlineData: { mimeType: image.mediaType, data: image.data } }] : []),
-    {
-      text:
-        output === "captions"
-          ? `${prompt}\n\nReturn exactly ${captionCount} caption${captionCount === 1 ? "" : "s"}.`
-          : prompt,
-    },
+    { text: prompt },
   ];
 
   const deadline = Date.now() + STEP_BUDGET_MS;

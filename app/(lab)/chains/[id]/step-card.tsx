@@ -9,8 +9,6 @@ import styles from "./chain.module.css";
 
 type Props = { step: Step; total: number; models: Model[] };
 
-const IN = { image: "Image", previous: "Previous step", both: "Image + previous" } as const;
-
 /** One step: a compact read view with reorder controls, or an edit form. */
 export function StepCard({ step, total, models }: Props) {
   const [editing, setEditing] = useState(false);
@@ -19,7 +17,11 @@ export function StepCard({ step, total, models }: Props) {
   const [busy, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const model = models.find((m) => m.id === step.model_id);
-  const out = step.output === "captions" ? `${step.caption_count} captions` : "Text";
+  const isLast = step.position === total;
+  // Chaining is automatic: each step gets the one before it, and the last writes the captions.
+  const gets = [step.input !== "previous" && "the photo", step.position > 1 && `step ${step.position - 1}`]
+    .filter(Boolean)
+    .join(" + ");
 
   useEffect(() => {
     if (state.ok) setEditing(false);
@@ -45,8 +47,9 @@ export function StepCard({ step, total, models }: Props) {
             {step.name}
           </h3>
           <p className={styles.stepMeta}>
-            {IN[step.input]} → {out}
+            {gets ? `Uses ${gets}` : "Starts from scratch"}
             {model ? ` · ${model.name}` : ""}
+            {isLast && <span className={styles.captionTag}>Writes the captions</span>}
           </p>
         </div>
         {!editing && !confirming && (
